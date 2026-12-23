@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0f1a">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Live captions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0b0f1a;--panel:#151b2b;--ink:#f4f6fb;--dim:#8b93a7;--accent:#ffd23f;--fs:30px}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Atkinson Hyperlegible",system-ui,sans-serif;display:flex;flex-direction:column;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{background:var(--panel);border:2px solid #2a3350;border-radius:14px;min-height:48px;padding:0 16px;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+header{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid #1f2740}
+#status{flex:1;font-size:15px;color:var(--dim);display:flex;align-items:center;gap:8px}
+#dot{width:12px;height:12px;border-radius:50%;background:#555;flex:none}
+#dot.on{background:#3ddc84;box-shadow:0 0 10px #3ddc84}
+#dot.err{background:#ff5c5c}
+.sz{min-width:48px;padding:0;font-weight:700}
+
+#focusBar{display:none;color:#111;font-weight:700;padding:10px 14px;font-size:18px;align-items:center;gap:10px}
+#focusBar.show{display:flex}
+#focusBar span{flex:1}
+#focusBar button{background:#111;color:#fff;border:0;min-height:40px}
+
+#feed{flex:1;overflow-y:auto;padding:14px 16px 24px;font-size:var(--fs);line-height:1.3}
+.line{margin:0 0 .55em;padding-left:14px;border-left:6px solid var(--c)}
+.who{display:block;font-size:.5em;font-weight:700;color:var(--c);margin-bottom:2px}
+.line p{margin:0}
+.line.live p{color:var(--dim)}
+#empty{color:var(--dim);font-size:22px;text-align:center;margin-top:20vh;padding:0 20px}
+
+#people{display:flex;gap:8px;overflow-x:auto;padding:10px 12px;border-top:1px solid #1f2740}
+.chip{flex:none;display:flex;align-items:center;gap:8px;border-color:var(--c);font-weight:700;font-size:17px}
+.chip i{width:14px;height:14px;border-radius:50%;background:var(--c)}
+.chip.sel{background:var(--c);color:#111}
+.chip.sel i{background:#111}
+
+footer{display:flex;gap:8px;padding:10px 12px 12px}
+#go{flex:1;min-height:64px;font-size:22px;font-weight:700;background:#3ddc84;color:#0b1a10;border:0}
+#go.stop{background:#ff5c5c;color:#fff}
+
+dialog{background:var(--panel);color:var(--ink);border:2px solid #2a3350;border-radius:18px;width:min(92vw,460px);max-height:90vh;overflow-y:auto;padding:20px}
+dialog::backdrop{background:#000a}
+dialog h2{margin:0 0 12px;font-size:22px}
+dialog label{display:block;font-size:15px;color:var(--dim);margin:14px 0 6px}
+dialog input,dialog select{width:100%;font-size:18px;padding:12px;border-radius:12px;border:2px solid #2a3350;background:var(--bg)}
+dialog .row{display:flex;gap:8px;margin-top:18px;flex-wrap:wrap}
+dialog .row button{flex:1}
+dialog .primary{background:var(--accent);color:#111;border:0;font-weight:700}
+dialog small{display:block;color:var(--dim);margin-top:6px;font-size:14px;line-height:1.4}
+dialog a{color:var(--accent)}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+
+<header>
+  <div id="status"><span id="dot"></span><span id="stxt">Not listening</span></div>
+  <button class="sz" id="smaller" aria-label="Smaller text">A−</button>
+  <button class="sz" id="bigger" aria-label="Bigger text">A+</button>
+  <button id="setBtn" aria-label="Settings">⚙</button>
+</header>
+
+<div id="focusBar"><span id="focusTxt"></span><button id="showAll">Show everyone</button></div>
+
+<main id="feed"></main>
+
+<nav id="people"></nav>
+
+<footer>
+  <button id="go">Start</button>
+  <button id="clear">Clear</button>
+</footer>
+
+<dialog id="settings">
+  <h2>Settings</h2>
+  <label for="svc">Speech service</label>
+  <select id="svc">
+    <option value="sm">Speechmatics (better at speakers)</option>
+    <option value="dg">Deepgram</option>
+  </select>
+  <div id="smBox">
+    <label for="smKey">Speechmatics API key</label>
+    <input id="smKey" type="password" autocomplete="off" placeholder="Paste key here">
+    <small>Get one at <a href="https://portal.speechmatics.com" target="_blank" rel="noopener">portal.speechmatics.com</a> → API Keys.</small>
+  </div>
+  <div id="dgBox">
+    <label for="dgKey">Deepgram API key</label>
+    <input id="dgKey" type="password" autocomplete="off" placeholder="Paste key here">
+  </div>
+  <small>Keys are stored only on this phone.</small>
+
+  <label for="ppl">People in the room</label>
+  <select id="ppl"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option></select>
+  <small>Stops it inventing extra speakers (Speechmatics only).</small>
+
+  <label for="sens">Voices</label>
+  <select id="sens">
+    <option value="0.5">Normal</option>
+    <option value="0.7">Some voices sound alike</option>
+    <option value="0.85">Voices sound very alike</option>
+  </select>
+
+  <label for="lang">Language</label>
+  <select id="lang"><option value="en">English</option><option value="af">Afrikaans</option></select>
+
+  <label for="mode">When focusing on one person</label>
+  <select id="mode"><option value="hide">Hide everyone else</option><option value="dim">Fade everyone else</option></select>
+
+  <div class="row"><button id="copyAll">Copy transcript</button></div>
+  <div class="row"><button id="closeSet">Cancel</button><button class="primary" id="saveSet">Save</button></div>
+</dialog>
+
+<dialog id="person">
+  <h2>Speaker</h2>
+  <label for="pname">Name</label>
+  <input id="pname" type="text" autocomplete="off">
+  <div class="row"><button class="primary" id="pfocus">Show only this person</button></div>
+  <label for="pmerge">This is actually the same person as…</label>
+  <select id="pmerge"></select>
+  <div class="row"><button id="pcancel">Cancel</button><button id="psave">Save</button></div>
+</dialog>
+
+<script>
+{
+const COLORS=['#4fc3f7','#ff8a65','#aed581','#ce93d8','#ffd54f','#4db6ac','#f48fb1','#90a4ae'];
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{const v=localStorage.getItem('cap_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},
+             set(k,v){try{localStorage.setItem('cap_'+k,JSON.stringify(v))}catch(e){}}};
+
+const S={svc:store.get('svc','sm'),smKey:store.get('smKey',''),dgKey:store.get('key',''),ppl:store.get('ppl','4'),
+         sens:store.get('sens','0.5'),lang:store.get('lang','en'),mode:store.get('mode','hide'),fs:store.get('fs',30),
+         names:{},alias:{},lines:[],live:null,focus:null,running:false};
+
+let ws,ctx,src,proc,stream,wakeLock,retry=0,editing=null,seq=0,ready=false,ids={};
+document.documentElement.style.setProperty('--fs',S.fs+'px');
+
+const R=s=>{let n=0;while(S.alias[s]!=null&&n++<10)s=S.alias[s];return s};
+const color=s=>COLORS[R(s)%COLORS.length];
+const nameOf=s=>S.names[R(s)]||('Person '+(R(s)+1));
+const esc=t=>t.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const idFor=label=>{if(!(label in ids))ids[label]=Object.keys(ids).length;return ids[label]};
+function status(t,cls){$('stxt').textContent=t;$('dot').className=cls||''}
+
+function render(){
+  const feed=$('feed');
+  const atBottom=feed.scrollHeight-feed.scrollTop-feed.clientHeight<80;
+  const rows=[...S.lines];if(S.live)rows.push({...S.live,live:true});
+  const vis=rows.filter(l=>S.focus==null||S.mode==='dim'||R(l.s)===S.focus);
+  if(!vis.length)feed.innerHTML='<div id="empty">'+(S.focus!=null?'Waiting for '+esc(nameOf(S.focus))+' to speak…':(S.running?'Listening…':'Tap <b>Start</b> and put the phone in the middle, where everyone can be heard.'))+'</div>';
+  else feed.innerHTML=vis.map(l=>{
+    const faded=S.focus!=null&&R(l.s)!==S.focus;
+    return `<div class="line${l.live?' live':''}" style="--c:${color(l.s)}${faded?';opacity:.3':''}"><span class="who">${esc(nameOf(l.s))}</span><p>${esc(l.t)}</p></div>`}).join('');
+  if(atBottom||S.live)feed.scrollTop=feed.scrollHeight;
+
+  const seen=[...new Set(S.lines.map(l=>R(l.s)).concat(S.live?[R(S.live.s)]:[]))].sort((a,b)=>a-b);
+  $('people').innerHTML=(seen.length>1||S.focus!=null?`<button class="chip${S.focus==null?' sel':''}" data-s="all" style="--c:#f4f6fb"><i></i>Everyone</button>`:'')+
+    seen.map(s=>`<button class="chip${S.focus===s?' sel':''}" data-s="${s}" style="--c:${color(s)}"><i></i>${esc(nameOf(s))}</button>`).join('');
+  $('focusBar').classList.toggle('show',S.focus!=null);
+  if(S.focus!=null){$('focusTxt').textContent='Only showing '+nameOf(S.focus);$('focusBar').style.background=color(S.focus)}
+}
+
+// groups: [{s, t}] in order
+function addFinal(groups){
+  for(const g of groups){
+    if(!g.t.trim())continue;
+    const last=S.lines[S.lines.length-1];
+    if(last&&R(last.s)===R(g.s)&&Date.now()-last.at<6000){last.t+=(/^[.,!?;:]/.test(g.t)?'':' ')+g.t;last.at=Date.now()}
+    else S.lines.push({s:g.s,t:g.t,at:Date.now()});
+  }
+  if(S.lines.length>400)S.lines.splice(0,S.lines.length-400);
+}
+
+/* ---------- Speechmatics ---------- */
+function smGroups(results){
+  const out=[];let cur=null,lastSpk=null;
+  for(const r of results||[]){
+    const a=r.alternatives?.[0];if(!a)continue;
+    let spk=a.speaker;
+    if(!spk||spk==='UU')spk=lastSpk||(S.lines.length?null:'S1');
+    const s=spk?idFor(spk):(S.lines.length?S.lines[S.lines.length-1].s:0);
+    lastSpk=spk||lastSpk;
+    const piece=a.content;
+    if(r.type==='punctuation'&&cur){cur.t+=piece;continue}
+    if(!cur||cur.s!==s){cur={s,t:piece};out.push(cur)}else cur.t+=' '+piece;
+  }
+  return out;
+}
+
+async function smToken(){
+  const r=await fetch('https://mp.speechmatics.com/v1/api_keys?type=rt',{method:'POST',
+    headers:{'Content-Type':'application/json','Authorization':'Bearer '+S.smKey},body:JSON.stringify({ttl:3600})});
+  if(r.status===401||r.status===403)throw new Error('key');
+  if(!r.ok)throw new Error('http '+r.status);
+  return (await r.json()).key_value;
+}
+
+async function connectSM(){
+  let jwt;
+  try{jwt=await smToken()}catch(e){
+    if(e.message==='key'){status('Speechmatics key rejected — check settings','err');stop();return}
+    status('Could not reach Speechmatics ('+(e.message||'blocked')+')','err');stop();return;
+  }
+  if(!S.running)return;
+  seq=0;ready=false;
+  ws=new WebSocket('wss://eu.rt.speechmatics.com/v2?jwt='+encodeURIComponent(jwt));
+  ws.binaryType='arraybuffer';
+  ws.onopen=()=>{
+    const ppl=Math.max(2,parseInt(S.ppl,10)||4);
+    ws.send(JSON.stringify({message:'StartRecognition',
+      audio_format:{type:'raw',encoding:'pcm_s16le',sample_rate:Math.round(ctx.sampleRate)},
+      transcription_config:{language:S.lang,operating_point:'enhanced',enable_partials:true,max_delay:2,
+        diarization:'speaker',speaker_diarization_config:{max_speakers:ppl,speaker_sensitivity:parseFloat(S.sens),prefer_current_speaker:true}}}));
+  };
+  ws.onmessage=e=>{
+    let m;try{m=JSON.parse(e.data)}catch(x){return}
+    if(m.message==='RecognitionStarted'){ready=true;retry=0;status('Listening','on')}
+    else if(m.message==='AddPartialTranscript'){const g=smGroups(m.results);S.live=g.length?{s:g[g.length-1].s,t:g.map(x=>x.t).join(' ')}:null;render()}
+    else if(m.message==='AddTranscript'){addFinal(smGroups(m.results));S.live=null;render();
+      const n=new Set(Object.values(ids)).size;if(S.running)status('Listening · '+n+(n===1?' voice':' voices'),'on')}
+    else if(m.message==='Error'){status('Speechmatics: '+(m.reason||m.type),'err')}
+  };
+  ws.onclose=()=>reconnect(connectSM);
+}
+
+/* ---------- Deepgram ---------- */
+function connectDG(){
+  const p=new URLSearchParams({model:'nova-3',language:S.lang,smart_format:'true',punctuate:'true',diarize:'true',
+    interim_results:'true',endpointing:'300',encoding:'linear16',sample_rate:String(Math.round(ctx.sampleRate)),channels:'1'});
+  ready=false;
+  ws=new WebSocket('wss://api.deepgram.com/v1/listen?'+p,['token',S.dgKey]);
+  ws.binaryType='arraybuffer';
+  ws.onopen=()=>{ready=true;retry=0;status('Listening','on')};
+  ws.onmessage=e=>{
+    let m;try{m=JSON.parse(e.data)}catch(x){return}
+    if(m.type!=='Results')return;
+    const words=m.channel?.alternatives?.[0]?.words||[];
+    const groups=[];let cur=null;
+    for(const w of words){const s=idFor('D'+(w.speaker??0)),t=w.punctuated_word||w.word;
+      if(!cur||cur.s!==s){cur={s,t};groups.push(cur)}else cur.t+=' '+t}
+    if(m.is_final){addFinal(groups);S.live=null}else if(groups.length)S.live={s:groups[groups.length-1].s,t:groups.map(g=>g.t).join(' ')};
+    render();
+  };
+  ws.onclose=ev=>{if(ev.code===1008||ev.code===4001||ev.code===4003){status('Deepgram key rejected — check settings','err');stop();return}reconnect(connectDG)};
+}
+
+function reconnect(fn){
+  if(!S.running)return;
+  if(retry++<5){status('Reconnecting…','err');setTimeout(()=>S.running&&fn(),1000*retry)}
+  else{status('Lost connection','err');stop()}
+}
+
+/* ---------- audio ---------- */
+async function start(){
+  const key=S.svc==='sm'?S.smKey:S.dgKey;
+  if(!key){openSettings();return}
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}})}
+  catch(e){status('Microphone blocked — allow it in browser settings','err');return}
+  ctx=new (window.AudioContext||window.webkitAudioContext)();
+  src=ctx.createMediaStreamSource(stream);
+  proc=ctx.createScriptProcessor(4096,1,1);
+  proc.onaudioprocess=e=>{
+    if(!ws||ws.readyState!==1||!ready)return;
+    const f=e.inputBuffer.getChannelData(0),b=new Int16Array(f.length);
+    for(let i=0;i<f.length;i++){const v=Math.max(-1,Math.min(1,f[i]));b[i]=v<0?v*0x8000:v*0x7fff}
+    ws.send(b.buffer);seq++;
+  };
+  src.connect(proc);proc.connect(ctx.destination);
+  S.running=true;retry=0;$('go').textContent='Stop';$('go').classList.add('stop');
+  status('Connecting…');
+  S.svc==='sm'?connectSM():connectDG();
+  try{wakeLock=await navigator.wakeLock?.request('screen')}catch(e){}
+  render();
+}
+
+function stop(){
+  S.running=false;
+  try{if(ws&&ws.readyState===1)ws.send(JSON.stringify(S.svc==='sm'?{message:'EndOfStream',last_seq_no:seq}:{type:'CloseStream'}))}catch(e){}
+  const w=ws;setTimeout(()=>{try{w&&w.close()}catch(e){}},800);
+  try{proc&&proc.disconnect();src&&src.disconnect();ctx&&ctx.close()}catch(e){}
+  stream&&stream.getTracks().forEach(t=>t.stop());
+  try{wakeLock&&wakeLock.release()}catch(e){}
+  ws=ctx=src=proc=stream=wakeLock=null;ready=false;
+  if(S.live){S.lines.push({...S.live,at:Date.now()});S.live=null}
+  $('go').textContent='Start';$('go').classList.remove('stop');
+  if(!$('dot').classList.contains('err'))status('Not listening');
+  render();
+}
+
+/* ---------- settings ---------- */
+function showBoxes(){$('smBox').classList.toggle('hide',$('svc').value!=='sm');$('dgBox').classList.toggle('hide',$('svc').value!=='dg')}
+function openSettings(){
+  $('svc').value=S.svc;$('smKey').value=S.smKey;$('dgKey').value=S.dgKey;$('ppl').value=S.ppl;
+  $('sens').value=S.sens;$('lang').value=S.lang;$('mode').value=S.mode;showBoxes();$('settings').showModal();
+}
+$('svc').onchange=showBoxes;
+$('go').onclick=()=>S.running?stop():start();
+$('clear').onclick=()=>{S.lines=[];S.live=null;S.focus=null;S.alias={};S.names={};ids={};render()};
+$('setBtn').onclick=openSettings;
+$('closeSet').onclick=()=>$('settings').close();
+$('saveSet').onclick=()=>{
+  Object.assign(S,{svc:$('svc').value,smKey:$('smKey').value.trim(),dgKey:$('dgKey').value.trim(),ppl:$('ppl').value,
+    sens:$('sens').value,lang:$('lang').value,mode:$('mode').value});
+  store.set('svc',S.svc);store.set('smKey',S.smKey);store.set('key',S.dgKey);store.set('ppl',S.ppl);
+  store.set('sens',S.sens);store.set('lang',S.lang);store.set('mode',S.mode);
+  $('settings').close();render();
+  if(S.running){stop();setTimeout(start,900)}
+};
+$('copyAll').onclick=async()=>{
+  const txt=S.lines.map(l=>nameOf(l.s)+': '+l.t).join('\n\n');
+  try{await navigator.clipboard.writeText(txt);$('copyAll').textContent='Copied ✓'}catch(e){$('copyAll').textContent='Copy failed'}
+  setTimeout(()=>$('copyAll').textContent='Copy transcript',2000);
+};
+const size=d=>{S.fs=Math.max(18,Math.min(64,S.fs+d));store.set('fs',S.fs);document.documentElement.style.setProperty('--fs',S.fs+'px')};
+$('bigger').onclick=()=>size(4);$('smaller').onclick=()=>size(-4);
+$('showAll').onclick=()=>{S.focus=null;render()};
+
+/* ---------- speaker sheet ---------- */
+$('people').onclick=e=>{
+  const b=e.target.closest('.chip');if(!b)return;
+  if(b.dataset.s==='all'){S.focus=null;render();return}
+  editing=+b.dataset.s;
+  $('pname').value=S.names[editing]||'';$('pname').placeholder=nameOf(editing);
+  $('pfocus').textContent=S.focus===editing?'Show everyone again':'Show only this person';
+  const others=[...new Set(S.lines.map(l=>R(l.s)))].filter(s=>s!==editing).sort((a,b)=>a-b);
+  $('pmerge').innerHTML='<option value="">— No, a different person —</option>'+others.map(s=>`<option value="${s}">${esc(nameOf(s))}</option>`).join('');
+  $('person').showModal();
+};
+const savePerson=()=>{
+  const n=$('pname').value.trim();if(n)S.names[editing]=n;else delete S.names[editing];
+  const m=$('pmerge').value;
+  if(m!==''){const t=+m;S.alias[editing]=t;if(S.focus===editing)S.focus=t;if(n&&!S.names[t])S.names[t]=n;return t}
+  return editing;
+};
+$('psave').onclick=()=>{savePerson();$('person').close();render()};
+$('pfocus').onclick=()=>{const t=savePerson();S.focus=S.focus===t?null:t;$('person').close();render()};
+$('pcancel').onclick=()=>$('person').close();
+
+document.addEventListener('visibilitychange',async()=>{
+  if(document.visibilityState==='visible'&&S.running){try{wakeLock=await navigator.wakeLock?.request('screen')}catch(e){}}
+});
+
+render();
+}
+</script>
+</body>
+</html>
