@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0f1a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Live captions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0b0f1a;--panel:#151b2b;--ink:#f4f6fb;--dim:#8b93a7;--accent:#ffd23f;--fs:30px}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Atkinson Hyperlegible",system-ui,sans-serif;display:flex;flex-direction:column;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{background:var(--panel);border:2px solid #2a3350;border-radius:14px;min-height:48px;padding:0 16px;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+header{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid #1f2740}
+#status{flex:1;font-size:15px;color:var(--dim);display:flex;align-items:center;gap:8px}
+#dot{width:12px;height:12px;border-radius:50%;background:#555;flex:none}
+#dot.on{background:#3ddc84;box-shadow:0 0 10px #3ddc84}
+#dot.err{background:#ff5c5c}
+.sz{min-width:48px;padding:0;font-weight:700}
+
+#focusBar{display:none;background:var(--accent);color:#111;font-weight:700;padding:10px 14px;font-size:18px;align-items:center;gap:10px}
+#focusBar.show{display:flex}
+#focusBar span{flex:1}
+#focusBar button{background:#111;color:#fff;border:0;min-height:40px}
+
+#feed{flex:1;overflow-y:auto;padding:14px 16px 24px;font-size:var(--fs);line-height:1.3}
+.line{margin:0 0 .55em;padding-left:14px;border-left:6px solid var(--c)}
+.who{display:block;font-size:.5em;font-weight:700;color:var(--c);letter-spacing:.02em;margin-bottom:2px}
+.line p{margin:0;color:var(--ink)}
+.line.live p{color:var(--dim)}
+#empty{color:var(--dim);font-size:22px;text-align:center;margin-top:20vh;padding:0 20px}
+
+#people{display:flex;gap:8px;overflow-x:auto;padding:10px 12px;border-top:1px solid #1f2740}
+.chip{flex:none;display:flex;align-items:center;gap:8px;border-color:var(--c);font-weight:700;font-size:17px}
+.chip i{width:14px;height:14px;border-radius:50%;background:var(--c)}
+.chip.sel{background:var(--c);color:#111}
+.chip.sel i{background:#111}
+
+footer{display:flex;gap:8px;padding:10px 12px 12px}
+#go{flex:1;min-height:64px;font-size:22px;font-weight:700;background:#3ddc84;color:#0b1a10;border:0}
+#go.stop{background:#ff5c5c;color:#fff}
+
+dialog{background:var(--panel);color:var(--ink);border:2px solid #2a3350;border-radius:18px;width:min(92vw,460px);padding:20px}
+dialog::backdrop{background:#000a}
+dialog h2{margin:0 0 12px;font-size:22px}
+dialog label{display:block;font-size:15px;color:var(--dim);margin:12px 0 6px}
+dialog input,dialog select{width:100%;font-size:18px;padding:12px;border-radius:12px;border:2px solid #2a3350;background:var(--bg)}
+dialog .row{display:flex;gap:8px;margin-top:18px;flex-wrap:wrap}
+dialog .row button{flex:1}
+dialog .primary{background:var(--accent);color:#111;border:0;font-weight:700}
+dialog small{display:block;color:var(--dim);margin-top:8px;font-size:14px;line-height:1.4}
+dialog a{color:var(--accent)}
+</style>
+</head>
+<body>
+
+<header>
+  <div id="status"><span id="dot"></span><span id="stxt">Not listening</span></div>
+  <button class="sz" id="smaller" aria-label="Smaller text">A−</button>
+  <button class="sz" id="bigger" aria-label="Bigger text">A+</button>
+  <button id="setBtn" aria-label="Settings">⚙</button>
+</header>
+
+<div id="focusBar"><span id="focusTxt"></span><button id="showAll">Show everyone</button></div>
+
+<main id="feed"><div id="empty">Tap <b>Start</b> and put the phone where everyone can be heard.</div></main>
+
+<nav id="people"></nav>
+
+<footer>
+  <button id="go">Start</button>
+  <button id="clear">Clear</button>
+</footer>
+
+<dialog id="settings">
+  <h2>Settings</h2>
+  <label for="key">Deepgram API key</label>
+  <input id="key" type="password" autocomplete="off" placeholder="Paste key here">
+  <small>Stored only on this phone. Get one free at <a href="https://console.deepgram.com/signup" target="_blank" rel="noopener">console.deepgram.com</a>.</small>
+  <label for="lang">Language</label>
+  <select id="lang">
+    <option value="en">English</option>
+    <option value="multi">Mixed languages</option>
+  </select>
+  <label for="mode">When focusing on one person</label>
+  <select id="mode">
+    <option value="hide">Hide everyone else</option>
+    <option value="dim">Fade everyone else</option>
+  </select>
+  <div class="row"><button id="copyAll">Copy transcript</button></div>
+  <div class="row"><button id="closeSet">Cancel</button><button class="primary" id="saveSet">Save</button></div>
+</dialog>
+
+<dialog id="person">
+  <h2>Speaker</h2>
+  <label for="pname">Name</label>
+  <input id="pname" type="text" autocomplete="off">
+  <div class="row"><button class="primary" id="pfocus">Show only this person</button></div>
+  <div class="row"><button id="pcancel">Cancel</button><button id="psave">Save name</button></div>
+</dialog>
+
+<script>
+{
+const COLORS=['#4fc3f7','#ff8a65','#aed581','#ce93d8','#ffd54f','#4db6ac','#f48fb1','#90a4ae'];
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{const v=localStorage.getItem('cap_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},
+             set(k,v){try{localStorage.setItem('cap_'+k,JSON.stringify(v))}catch(e){}}};
+
+const S={key:store.get('key',''),lang:store.get('lang','en'),mode:store.get('mode','hide'),fs:store.get('fs',30),
+         names:store.get('names',{}),lines:[],live:null,focus:null,running:false};
+
+let ws,ctx,src,proc,stream,wakeLock,retry=0,editing=null,gotMsg=false,diarMode=store.get('diar','new'),hasSpk=false;
+const spkSeen=new Set();
+
+document.documentElement.style.setProperty('--fs',S.fs+'px');
+
+const color=s=>COLORS[s%COLORS.length];
+const nameOf=s=>S.names[s]||('Person '+(s+1));
+const esc=t=>t.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function status(t,cls){$('stxt').textContent=t;$('dot').className=cls||''}
+
+function render(){
+  const feed=$('feed');
+  const atBottom=feed.scrollHeight-feed.scrollTop-feed.clientHeight<80;
+  const rows=[...S.lines];
+  if(S.live)rows.push({...S.live,live:true});
+  const vis=rows.filter(l=>S.focus==null||S.mode==='dim'||l.s===S.focus);
+  if(!vis.length){feed.innerHTML='<div id="empty">'+(S.focus!=null?'Waiting for '+esc(nameOf(S.focus))+' to speak…':(S.running?'Listening…':'Tap <b>Start</b> and put the phone where everyone can be heard.'))+'</div>'}
+  else feed.innerHTML=vis.map(l=>{
+    const faded=S.focus!=null&&l.s!==S.focus;
+    return `<div class="line${l.live?' live':''}" style="--c:${color(l.s)}${faded?';opacity:.3':''}"><span class="who">${esc(nameOf(l.s))}</span><p>${esc(l.t)}</p></div>`}).join('');
+  if(atBottom||S.live)feed.scrollTop=feed.scrollHeight;
+
+  const seen=[...new Set(S.lines.map(l=>l.s).concat(S.live?[S.live.s]:[]))].sort((a,b)=>a-b);
+  $('people').innerHTML=(seen.length>1||S.focus!=null?`<button class="chip${S.focus==null?' sel':''}" data-s="all" style="--c:#f4f6fb"><i></i>Everyone</button>`:'')+
+    seen.map(s=>`<button class="chip${S.focus===s?' sel':''}" data-s="${s}" style="--c:${color(s)}"><i></i>${esc(nameOf(s))}</button>`).join('');
+
+  $('focusBar').classList.toggle('show',S.focus!=null);
+  if(S.focus!=null){$('focusTxt').textContent='Only showing '+nameOf(S.focus);$('focusBar').style.background=color(S.focus)}
+}
+
+function addFinal(words){
+  if(!words.length)return;
+  let cur=null;const groups=[];
+  for(const w of words){
+    const s=w.speaker??0,t=w.punctuated_word||w.word;
+    if(!cur||cur.s!==s){cur={s,t,end:w.end};groups.push(cur)}else{cur.t+=' '+t;cur.end=w.end}
+  }
+  for(const g of groups){
+    const last=S.lines[S.lines.length-1];
+    if(last&&last.s===g.s&&Date.now()-last.at<6000){last.t+=' '+g.t;last.at=Date.now()}
+    else S.lines.push({s:g.s,t:g.t,at:Date.now()});
+  }
+  if(S.lines.length>400)S.lines.splice(0,S.lines.length-400);
+}
+
+function onMsg(e){
+  let m;try{m=JSON.parse(e.data)}catch(x){return}
+  if(m.type!=='Results')return;
+  const alt=m.channel?.alternatives?.[0];if(!alt)return;
+  const words=alt.words||[];
+  gotMsg=true;
+  for(const w of words){if(w.speaker!=null){hasSpk=true;spkSeen.add(w.speaker)}}
+  if(words.length&&S.running)status('Listening · '+(hasSpk?spkSeen.size+(spkSeen.size===1?' voice':' voices'):'no speaker info'),hasSpk?'on':'err');
+  if(m.is_final){addFinal(words);S.live=null}
+  else if(words.length){S.live={s:words[words.length-1].speaker??0,t:words.map(w=>w.punctuated_word||w.word).join(' ')}}
+  render();
+}
+
+function connect(){
+  const p=new URLSearchParams({model:'nova-3',language:S.lang,smart_format:'true',punctuate:'true',
+    interim_results:'true',endpointing:'300',encoding:'linear16',sample_rate:String(ctx.sampleRate),channels:'1'});
+  if(diarMode==='new')p.set('diarize_model','latest');else p.set('diarize','true');
+  gotMsg=false;
+  ws=new WebSocket('wss://api.deepgram.com/v1/listen?'+p,['token',S.key]);
+  ws.binaryType='arraybuffer';
+  ws.onopen=()=>{retry=0;status('Listening','on')};
+  ws.onmessage=onMsg;
+  ws.onerror=()=>status('Connection problem','err');
+  ws.onclose=ev=>{
+    if(!S.running)return;
+    if(ev.code===1008||ev.code===4001||ev.code===4003){status('API key rejected — check settings','err');stop();return}
+    if(!gotMsg&&diarMode==='new'&&retry===0){diarMode='old';store.set('diar','old');retry++;status('Retrying with older speaker setting…');setTimeout(()=>S.running&&connect(),300);return}
+    if(retry++<5){status('Reconnecting…','err');setTimeout(()=>S.running&&connect(),1000*retry)}
+    else{status('Lost connection','err');stop()}
+  };
+}
+
+async function start(){
+  if(!S.key){openSettings();return}
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});
+  }catch(e){status('Microphone blocked — allow it in browser settings','err');return}
+  ctx=new (window.AudioContext||window.webkitAudioContext)();
+  src=ctx.createMediaStreamSource(stream);
+  proc=ctx.createScriptProcessor(4096,1,1);
+  proc.onaudioprocess=e=>{
+    if(!ws||ws.readyState!==1)return;
+    const f=e.inputBuffer.getChannelData(0),b=new Int16Array(f.length);
+    for(let i=0;i<f.length;i++){const v=Math.max(-1,Math.min(1,f[i]));b[i]=v<0?v*0x8000:v*0x7fff}
+    ws.send(b.buffer);
+  };
+  src.connect(proc);proc.connect(ctx.destination);
+  S.running=true;$('go').textContent='Stop';$('go').classList.add('stop');
+  status('Connecting…');connect();
+  try{wakeLock=await navigator.wakeLock?.request('screen')}catch(e){}
+  render();
+}
+
+function stop(){
+  S.running=false;
+  try{ws&&ws.readyState===1&&ws.send(JSON.stringify({type:'CloseStream'}))}catch(e){}
+  try{ws&&ws.close()}catch(e){}
+  try{proc&&proc.disconnect();src&&src.disconnect();ctx&&ctx.close()}catch(e){}
+  stream&&stream.getTracks().forEach(t=>t.stop());
+  try{wakeLock&&wakeLock.release()}catch(e){}
+  ws=ctx=src=proc=stream=wakeLock=null;
+  if(S.live){S.lines.push({...S.live,at:Date.now()});S.live=null}
+  $('go').textContent='Start';$('go').classList.remove('stop');
+  if(!$('dot').classList.contains('err'))status('Not listening');
+  render();
+}
+
+function openSettings(){$('key').value=S.key;$('lang').value=S.lang;$('mode').value=S.mode;$('settings').showModal()}
+
+$('go').onclick=()=>S.running?stop():start();
+$('clear').onclick=()=>{S.lines=[];S.live=null;spkSeen.clear();render()};
+$('setBtn').onclick=openSettings;
+$('closeSet').onclick=()=>$('settings').close();
+$('saveSet').onclick=()=>{
+  S.key=$('key').value.trim();S.lang=$('lang').value;S.mode=$('mode').value;
+  store.set('key',S.key);store.set('lang',S.lang);store.set('mode',S.mode);
+  $('settings').close();render();
+  if(S.running){stop();start()}
+};
+$('copyAll').onclick=async()=>{
+  const txt=S.lines.map(l=>nameOf(l.s)+': '+l.t).join('\n\n');
+  try{await navigator.clipboard.writeText(txt);$('copyAll').textContent='Copied ✓'}catch(e){$('copyAll').textContent='Copy failed'}
+  setTimeout(()=>$('copyAll').textContent='Copy transcript',2000);
+};
+const size=d=>{S.fs=Math.max(18,Math.min(64,S.fs+d));store.set('fs',S.fs);document.documentElement.style.setProperty('--fs',S.fs+'px')};
+$('bigger').onclick=()=>size(4);$('smaller').onclick=()=>size(-4);
+$('showAll').onclick=()=>{S.focus=null;render()};
+
+$('people').onclick=e=>{
+  const b=e.target.closest('.chip');if(!b)return;
+  if(b.dataset.s==='all'){S.focus=null;render();return}
+  editing=+b.dataset.s;$('pname').value=S.names[editing]||'';$('pname').placeholder=nameOf(editing);
+  $('pfocus').textContent=S.focus===editing?'Show everyone again':'Show only this person';
+  $('person').showModal();
+};
+const saveName=()=>{const n=$('pname').value.trim();if(n)S.names[editing]=n;else delete S.names[editing];store.set('names',S.names)};
+$('psave').onclick=()=>{saveName();$('person').close();render()};
+$('pfocus').onclick=()=>{saveName();S.focus=S.focus===editing?null:editing;$('person').close();render()};
+$('pcancel').onclick=()=>$('person').close();
+
+document.addEventListener('visibilitychange',async()=>{
+  if(document.visibilityState==='visible'&&S.running){try{wakeLock=await navigator.wakeLock?.request('screen')}catch(e){}}
+});
+
+render();
+}
+</script>
+</body>
+</html>
